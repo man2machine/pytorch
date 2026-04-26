@@ -430,6 +430,15 @@ class FSDPParamGroup:
                 self.device_handle.current_stream().wait_event(
                     self._all_gather_result.all_gather_event
                 )
+            # all_gather_outputs were allocated on copy_in_stream in unshard()
+            # but are consumed on the current (default) stream. Inform the
+            # caching allocator so the slot isn't reused on copy_in_stream
+            # by the next prefetch's H2D while default-stream kernels are
+            # still reading from it.
+            current_stream = self.device_handle.current_stream()
+            for fsdp_param in self.fsdp_params:
+                for tensor in fsdp_param.all_gather_outputs:
+                    tensor.record_stream(current_stream)
         else:
             with record_function(self._with_fqn("FSDP::all_gather_copy_out")):
                 foreach_all_gather_copy_out(
